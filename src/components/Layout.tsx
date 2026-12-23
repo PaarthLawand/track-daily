@@ -1,13 +1,17 @@
 import type { ReactNode } from 'react'
-import { BookOpen, Clock, Moon, Plus, Settings, Sun, Monitor } from 'lucide-react'
+import { BookOpen, Clock, Monitor, Moon, Plus, Settings, Snowflake, Sun } from 'lucide-react'
 import type { AppTab, ThemeMode } from '../types'
+import { Snowfall } from './Snowfall'
 
 interface LayoutProps {
   activeTab: AppTab
   onTabChange: (tab: AppTab) => void
   onOpenLog: () => void
   themeMode: ThemeMode
+  resolvedTheme: 'light' | 'dark'
   onCycleTheme: () => void
+  snowEnabled: boolean
+  onToggleSnow: () => void
   children: ReactNode
 }
 
@@ -22,7 +26,10 @@ export function Layout({
   onTabChange,
   onOpenLog,
   themeMode,
+  resolvedTheme,
   onCycleTheme,
+  snowEnabled,
+  onToggleSnow,
   children,
 }: LayoutProps) {
   const ThemeIcon = themeMode === 'light' ? Sun : themeMode === 'dark' ? Moon : Monitor
@@ -30,7 +37,9 @@ export function Layout({
     themeMode === 'light' ? 'Light theme' : themeMode === 'dark' ? 'Dark theme' : 'System theme'
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-[var(--bg)] text-[var(--text)]">
+    <div className="relative min-h-[100dvh] flex flex-col bg-[var(--bg)] text-[var(--text)]">
+      {snowEnabled && <Snowfall resolvedTheme={resolvedTheme} />}
+
       {/* Desktop / tablet slim top bar */}
       <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/88 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-4 sm:px-6">
@@ -82,6 +91,21 @@ export function Layout({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={onToggleSnow}
+              title={snowEnabled ? 'Turn off winter snow' : 'Turn on winter snow'}
+              aria-label={snowEnabled ? 'Turn off winter snow' : 'Turn on winter snow'}
+              aria-pressed={snowEnabled}
+              className={[
+                'flex h-8 w-8 items-center justify-center rounded-full border transition-colors',
+                snowEnabled
+                  ? 'border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text)]',
+              ].join(' ')}
+            >
+              <Snowflake className="h-4 w-4" strokeWidth={1.85} />
+            </button>
+            <button
+              type="button"
               onClick={onCycleTheme}
               title={`${themeLabel} (click to switch)`}
               aria-label={`${themeLabel}. Click to cycle theme.`}
@@ -102,7 +126,7 @@ export function Layout({
       </header>
 
       {/* Main content */}
-      <main className="mx-auto w-full max-w-3xl flex-1 px-4 pt-6 pb-28 sm:px-6 sm:pt-10 sm:pb-16">
+      <main className="relative z-10 mx-auto w-full max-w-3xl flex-1 px-4 pt-6 pb-28 sm:px-6 sm:pt-10 sm:pb-16">
         {children}
       </main>
 

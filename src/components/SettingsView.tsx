@@ -9,6 +9,7 @@ import {
   Moon,
   Plus,
   RotateCcw,
+  Snowflake,
   Sun,
 } from 'lucide-react'
 import type { Category, Profile, StudyLog, ThemeMode } from '../types'
@@ -19,10 +20,12 @@ interface SettingsViewProps {
   categories: Category[]
   logs: StudyLog[]
   themeMode: ThemeMode
+  snowEnabled: boolean
   isCloudSynced: boolean
   userEmail?: string | null
   onSignOut?: () => void
   onThemeChange: (mode: ThemeMode) => void
+  onToggleSnow: () => void
   onUpdateProfile: (patch: Partial<Pick<Profile, 'display_name' | 'why_note'>>) => void
   onAddCategory: (name: string, color: string) => void
   onRenameCategory: (id: string, name: string) => void
@@ -36,10 +39,12 @@ export function SettingsView({
   categories,
   logs,
   themeMode,
+  snowEnabled,
   isCloudSynced,
   userEmail,
   onSignOut,
   onThemeChange,
+  onToggleSnow,
   onUpdateProfile,
   onAddCategory,
   onRenameCategory,
@@ -138,7 +143,7 @@ export function SettingsView({
         <h2 className="text-xs font-medium uppercase tracking-[0.09em] text-[var(--text-muted)]">
           Appearance
         </h2>
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-[var(--shadow-sm)]">
+        <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-[var(--shadow-sm)]">
           <div className="grid grid-cols-3 gap-1">
             {themeOptions.map(({ id, label, icon: Icon }) => {
               const active = themeMode === id
@@ -159,6 +164,37 @@ export function SettingsView({
                 </button>
               )
             })}
+          </div>
+
+          <div className="flex items-center justify-between gap-3 border-t border-[var(--border)] px-3 pt-2.5 pb-1.5">
+            <div className="flex items-center gap-2.5">
+              <Snowflake className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.9} />
+              <div>
+                <p className="text-[13px] font-medium text-[var(--text)]">Winter snow</p>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Gentle snowfall and light snow caps
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={snowEnabled}
+              onClick={onToggleSnow}
+              className={[
+                'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors',
+                snowEnabled
+                  ? 'border-[var(--accent)] bg-[var(--accent)]'
+                  : 'border-[var(--border-strong)] bg-[var(--surface-muted)]',
+              ].join(' ')}
+            >
+              <span
+                className={[
+                  'inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform',
+                  snowEnabled ? 'translate-x-5.5' : 'translate-x-0.5',
+                ].join(' ')}
+              />
+            </button>
           </div>
         </div>
       </section>

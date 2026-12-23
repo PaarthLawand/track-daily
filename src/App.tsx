@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { DEFAULT_CATEGORIES, INITIAL_LOGS, INITIAL_PROFILE, getGreeting } from './data/mockData'
 import { useTheme } from './hooks/useTheme'
+import { useSnow } from './hooks/useSnow'
 import {
   deleteLogRow,
   fetchUserData,
@@ -24,7 +25,8 @@ import { OnboardingView } from './components/OnboardingView'
 import { Toast, type ToastData } from './components/Toast'
 
 export function App() {
-  const { mode: themeMode, setThemeMode } = useTheme()
+  const { mode: themeMode, resolvedTheme, setThemeMode } = useTheme()
+  const { snowEnabled, toggleSnow } = useSnow()
   const [session, setSession] = useState<Session | null>(null)
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured)
   const [localPreview, setLocalPreview] = useState(!isSupabaseConfigured)
@@ -447,13 +449,17 @@ export function App() {
       onTabChange={setActiveTab}
       onOpenLog={openNewLog}
       themeMode={themeMode}
+      resolvedTheme={resolvedTheme}
       onCycleTheme={cycleTheme}
+      snowEnabled={snowEnabled}
+      onToggleSnow={toggleSnow}
     >
       {activeTab === 'home' && (
         <HomeView
           greeting={greeting}
           logs={logs}
           categories={categories}
+          snowEnabled={snowEnabled}
           onOpenLog={openNewLog}
           onOpenWhy={() => setWhyOpen(true)}
           onEditLog={openEditLog}
@@ -476,10 +482,12 @@ export function App() {
           categories={categories}
           logs={logs}
           themeMode={themeMode}
+          snowEnabled={snowEnabled}
           isCloudSynced={isCloudSynced}
           userEmail={session?.user.email ?? null}
           onSignOut={isCloudSynced ? handleSignOut : undefined}
           onThemeChange={handleThemeChange}
+          onToggleSnow={toggleSnow}
           onUpdateProfile={handleUpdateProfile}
           onAddCategory={handleAddCategory}
           onRenameCategory={handleRenameCategory}
