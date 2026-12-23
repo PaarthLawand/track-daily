@@ -2,13 +2,11 @@ import { Flame, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react'
 import type { Category, StudyLog } from '../types'
 import { calculateStreak, formatFullDate, formatMinutes, getLocalDateString } from '../utils/date'
 import { Heatmap } from './Heatmap'
-import { ButtonSnowCap } from './SnowCap'
 
 interface HomeViewProps {
   greeting: string
   logs: StudyLog[]
   categories: Category[]
-  snowEnabled?: boolean
   onOpenLog: () => void
   onOpenWhy: () => void
   onEditLog: (log: StudyLog) => void
@@ -19,7 +17,6 @@ export function HomeView({
   greeting,
   logs,
   categories,
-  snowEnabled = false,
   onOpenLog,
   onOpenWhy,
   onEditLog,
@@ -64,9 +61,9 @@ export function HomeView({
           <button
             type="button"
             onClick={onOpenLog}
+            data-snow-surface="button"
             className="relative inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-5 py-2.5 text-[14px] font-medium text-[var(--accent-contrast)] shadow-[var(--shadow-sm)] transition-colors hover:bg-[var(--accent-hover)]"
           >
-            {snowEnabled && <ButtonSnowCap />}
             <Plus className="h-4 w-4" strokeWidth={2.3} />
             Log work
           </button>
@@ -88,7 +85,7 @@ export function HomeView({
 
       {/* Mini heatmap */}
       <section>
-        <Heatmap logs={logs} weeks={12} snowEnabled={snowEnabled} />
+        <Heatmap logs={logs} weeks={12} />
       </section>
 
       {/* Today's entries */}

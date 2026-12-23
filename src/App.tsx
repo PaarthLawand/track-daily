@@ -459,7 +459,6 @@ export function App() {
           greeting={greeting}
           logs={logs}
           categories={categories}
-          snowEnabled={snowEnabled}
           onOpenLog={openNewLog}
           onOpenWhy={() => setWhyOpen(true)}
           onEditLog={openEditLog}

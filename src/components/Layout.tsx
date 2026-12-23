@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { BookOpen, Clock, Monitor, Moon, Plus, Settings, Snowflake, Sun } from 'lucide-react'
 import type { AppTab, ThemeMode } from '../types'
-import { Snowfall } from './Snowfall'
+import { InteractiveSnow } from './InteractiveSnow'
 
 interface LayoutProps {
   activeTab: AppTab
@@ -38,7 +38,7 @@ export function Layout({
 
   return (
     <div className="relative min-h-[100dvh] flex flex-col bg-[var(--bg)] text-[var(--text)]">
-      {snowEnabled && <Snowfall resolvedTheme={resolvedTheme} />}
+      {snowEnabled && <InteractiveSnow resolvedTheme={resolvedTheme} />}
 
       {/* Desktop / tablet slim top bar */}
       <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/88 backdrop-blur-md">

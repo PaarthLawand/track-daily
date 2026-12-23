@@ -1,12 +1,10 @@
 import { useState } from 'react'
 import type { StudyLog } from '../types'
 import { buildHeatmapWeeks, calculateLongestStreak, formatDisplayDate } from '../utils/date'
-import { CardSnowCap } from './SnowCap'
 
 interface HeatmapProps {
   logs: StudyLog[]
   weeks?: number
-  snowEnabled?: boolean
 }
 
 function getLevelColor(count: number): string {
@@ -16,7 +14,7 @@ function getLevelColor(count: number): string {
   return 'var(--heat-3)'
 }
 
-export function Heatmap({ logs, weeks = 12, snowEnabled = false }: HeatmapProps) {
+export function Heatmap({ logs, weeks = 12 }: HeatmapProps) {
   const grid = buildHeatmapWeeks(logs, weeks)
   const [selected, setSelected] = useState<{ date: string; count: number } | null>(null)
 
@@ -31,8 +29,10 @@ export function Heatmap({ logs, weeks = 12, snowEnabled = false }: HeatmapProps)
   const bestStreak = calculateLongestStreak(logs)
 
   return (
-    <div className="relative rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 shadow-[var(--shadow-sm)]">
-      {snowEnabled && <CardSnowCap />}
+    <div
+      data-snow-surface="card"
+      className="relative rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 shadow-[var(--shadow-sm)]"
+    >
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-2">
           <h2 className="text-xs font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
