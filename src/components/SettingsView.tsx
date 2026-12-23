@@ -107,7 +107,10 @@ export function SettingsView({
         <h2 className="text-xs font-medium uppercase tracking-[0.09em] text-[var(--text-muted)]">
           Profile &amp; reminder
         </h2>
-        <div className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-sm)]">
+        <div
+          data-snow-surface="card"
+          className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-sm)]"
+        >
           <div>
             <label htmlFor="display-name" className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
               Your name
@@ -143,7 +146,10 @@ export function SettingsView({
         <h2 className="text-xs font-medium uppercase tracking-[0.09em] text-[var(--text-muted)]">
           Appearance
         </h2>
-        <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-[var(--shadow-sm)]">
+        <div
+          data-snow-surface="card"
+          className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-[var(--shadow-sm)]"
+        >
           <div className="grid grid-cols-3 gap-1">
             {themeOptions.map(({ id, label, icon: Icon }) => {
               const active = themeMode === id
@@ -210,7 +216,10 @@ export function SettingsView({
           </span>
         </div>
 
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)] overflow-hidden">
+        <div
+          data-snow-surface="card"
+          className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)] overflow-hidden"
+        >
           <ul className="divide-y divide-[var(--border)]">
             {activeCats.map((cat) => {
               const isEditing = editingCatId === cat.id
@@ -378,7 +387,10 @@ export function SettingsView({
         <h2 className="text-xs font-medium uppercase tracking-[0.09em] text-[var(--text-muted)]">
           Export data
         </h2>
-        <div className="flex flex-wrap gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-sm)]">
+        <div
+          data-snow-surface="card"
+          className="flex flex-wrap gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-sm)]"
+        >
           <button
             type="button"
             onClick={() => onExport('csv')}
@@ -403,7 +415,10 @@ export function SettingsView({
         <h2 className="text-xs font-medium uppercase tracking-[0.09em] text-[var(--text-muted)]">
           Account &amp; sync
         </h2>
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-sm)]">
+        <div
+          data-snow-surface="card"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-sm)]"
+        >
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
               <Cloud className="h-4 w-4" />

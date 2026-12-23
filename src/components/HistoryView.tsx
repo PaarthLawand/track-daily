@@ -362,7 +362,10 @@ export function HistoryView({ logs, categories, onEditLog, onDeleteLog }: Histor
                 </span>
               </div>
 
-              <ul className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]">
+              <ul
+                data-snow-surface="card"
+                className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]"
+              >
                 {items.map((log) => (
                   <li
                     key={log.id}

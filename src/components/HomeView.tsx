@@ -120,7 +120,10 @@ export function HomeView({
             </button>
           </div>
         ) : (
-          <ul className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]">
+          <ul
+            data-snow-surface="card"
+            className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]"
+          >
             {todayLogs.map((log) => {
               const cat = catMap.get(log.category_id)
               return (
