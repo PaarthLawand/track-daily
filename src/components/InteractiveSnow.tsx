@@ -33,14 +33,19 @@ interface Snowball {
   vy: number
   r: number
   targetR: number
-  state: 'resting' | 'dragging' | 'thrown'
+  state: 'resting' | 'dragging' | 'falling'
   surfaceKey: string | null
   offsetX: number
   targetOffsetX: number
-  wobble: number
-  targetWobble: number
+  angle: number
+  angularVel: number
+  /** Persistent organic radial multipliers so every snowball looks hand-packed */
+  shapePoints: number[]
+  /** Brief landing squash-and-stretch factor (1 = normal) */
+  squashY: number
+  /** Prevents falling snowball from instantly re-landing on the same card it fell off */
+  ignoredSurfaceKey: string | null
   age: number
-  idleFrames: number
 }
 
 interface Surface {
@@ -51,17 +56,39 @@ interface Surface {
   width: number
   maxHeight: number
   heights: Float32Array
-  /** Per-bin organic multiplier so piles grow into soft uneven lobes like real drifts */
   driftProfile: Float32Array
   binWidth: number
   active: boolean
 }
 
 const BIN_WIDTH = 6
-const GRAVITY = 0.24
+const GRAVITY = 0.25
+const MAX_SNOWBALL_R_CARD = 28
+const MAX_SNOWBALL_R_BUTTON = 14
+const MAX_SNOWBALL_R_BOTTOM = 30
+const SHAPE_SEGMENTS = 14
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t
+}
+
+/** Generates a slightly lumpy, asymmetrical hand-packed snowball silhouette. */
+function makeShapePoints(): number[] {
+  const phase1 = Math.random() * Math.PI * 2
+  const phase2 = Math.random() * Math.PI * 2
+  const phase3 = Math.random() * Math.PI * 2
+  const pts: number[] = []
+  for (let i = 0; i < SHAPE_SEGMENTS; i++) {
+    const a = (i / SHAPE_SEGMENTS) * Math.PI * 2
+    const lump =
+      1 +
+      Math.sin(a * 2 + phase1) * 0.045 +
+      Math.cos(a * 3 + phase2) * 0.038 +
+      Math.sin(a * 5 + phase3) * 0.022 +
+      (Math.random() - 0.5) * 0.028
+    pts.push(Math.max(0.89, Math.min(1.09, lump)))
+  }
+  return pts
 }
 
 function createSurface(
@@ -83,7 +110,6 @@ function createSurface(
     const t = i / (bins - 1)
     const edgeTaper =
       kind === 'bottom' ? 1 : Math.sin(Math.min(1, Math.max(0, t)) * Math.PI) ** 0.32
-    // Organic rolling hills / lobes (similar to thick drifting snowbanks)
     const lobe =
       0.72 +
       0.26 * Math.sin(t * Math.PI * 3.2 + phaseA) +
@@ -119,7 +145,6 @@ function depositSnow(surface: Surface, worldX: number, amount: number, spreadBin
   }
 }
 
-/** Smooth Gaussian carve so clearing feels soft and powdery instead of jagged. */
 function carveSnow(surface: Surface, worldX: number, radiusPx: number, strength: number): number {
   const localX = worldX - surface.x
   if (localX < -radiusPx || localX > surface.width + radiusPx) return 0
@@ -163,8 +188,13 @@ function sampleHeight(surface: Surface, worldX: number): number {
   const exact = localX / surface.binWidth
   const i0 = Math.min(surface.heights.length - 1, Math.max(0, Math.floor(exact)))
   const i1 = Math.min(surface.heights.length - 1, i0 + 1)
-  const frac = exact - i0
-  return lerp(surface.heights[i0], surface.heights[i1], frac)
+  return lerp(surface.heights[i0], surface.heights[i1], exact - i0)
+}
+
+function maxRadiusForKind(kind: Surface['kind']): number {
+  if (kind === 'button') return MAX_SNOWBALL_R_BUTTON
+  if (kind === 'bottom') return MAX_SNOWBALL_R_BOTTOM
+  return MAX_SNOWBALL_R_CARD
 }
 
 function drawSurfacePile(
@@ -203,7 +233,6 @@ function drawSurfacePile(
   ctx.lineTo(surface.x + surface.width, baseY)
   ctx.closePath()
 
-  // Plush soft shaded snow gradient
   const grad = ctx.createLinearGradient(0, baseY - peak, 0, baseY)
   if (resolvedTheme === 'dark') {
     grad.addColorStop(0, 'rgba(244, 247, 251, 0.97)')
@@ -234,44 +263,100 @@ function drawSurfacePile(
   ctx.restore()
 }
 
+/** Draws an organic, hand-packed lumpy snowball with subtle lighting and contact shadow. */
 function drawSnowball(
   ctx: CanvasRenderingContext2D,
   ball: Snowball,
   resolvedTheme: 'light' | 'dark',
 ) {
   if (ball.r < 1) return
+
+  // Soft seated contact shadow when resting in snow
+  if (ball.state === 'resting') {
+    ctx.save()
+    ctx.beginPath()
+    ctx.ellipse(ball.x, ball.y + ball.r * 0.78, ball.r * 0.78, ball.r * 0.22, 0, 0, Math.PI * 2)
+    ctx.fillStyle =
+      resolvedTheme === 'dark' ? 'rgba(0, 0, 0, 0.28)' : 'rgba(71, 85, 105, 0.16)'
+    ctx.fill()
+    ctx.restore()
+  }
+
   ctx.save()
   ctx.translate(ball.x, ball.y)
-  ctx.rotate(ball.wobble)
+  const scaleX = 1 / Math.sqrt(Math.max(0.75, ball.squashY))
+  const scaleY = ball.squashY
+  ctx.scale(scaleX, scaleY)
+  ctx.rotate(ball.angle)
 
-  const grad = ctx.createRadialGradient(-ball.r * 0.3, -ball.r * 0.35, ball.r * 0.08, 0, 0, ball.r)
+  const pts = ball.shapePoints
+  const n = pts.length
+  const coords: { x: number; y: number }[] = []
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2
+    const rad = ball.r * pts[i]
+    coords.push({ x: Math.cos(a) * rad, y: Math.sin(a) * rad })
+  }
+
+  // Smooth closed quadratic curve through organic radial points
+  ctx.beginPath()
+  const firstMidX = (coords[n - 1].x + coords[0].x) * 0.5
+  const firstMidY = (coords[n - 1].y + coords[0].y) * 0.5
+  ctx.moveTo(firstMidX, firstMidY)
+  for (let i = 0; i < n; i++) {
+    const next = coords[(i + 1) % n]
+    const midX = (coords[i].x + next.x) * 0.5
+    const midY = (coords[i].y + next.y) * 0.5
+    ctx.quadraticCurveTo(coords[i].x, coords[i].y, midX, midY)
+  }
+  ctx.closePath()
+
+  // Directional soft snow lighting
+  const grad = ctx.createRadialGradient(
+    -ball.r * 0.28,
+    -ball.r * 0.34,
+    ball.r * 0.08,
+    ball.r * 0.08,
+    ball.r * 0.1,
+    ball.r * 1.15,
+  )
   if (resolvedTheme === 'dark') {
-    grad.addColorStop(0, '#f8fafc')
-    grad.addColorStop(0.68, '#e4eaf2')
-    grad.addColorStop(1, '#c9d3e0')
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.36)'
+    grad.addColorStop(0, '#f7f9fc')
+    grad.addColorStop(0.58, '#e5ebf2')
+    grad.addColorStop(1, '#c5cfdc')
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.32)'
     ctx.shadowBlur = 7
     ctx.shadowOffsetY = 2
   } else {
     grad.addColorStop(0, '#ffffff')
-    grad.addColorStop(0.7, '#eef3f9')
-    grad.addColorStop(1, '#ccd7e6')
-    ctx.shadowColor = 'rgba(71, 85, 105, 0.24)'
+    grad.addColorStop(0.62, '#eef3f9')
+    grad.addColorStop(1, '#c9d5e5')
+    ctx.shadowColor = 'rgba(71, 85, 105, 0.22)'
     ctx.shadowBlur = 6
     ctx.shadowOffsetY = 2
   }
 
-  ctx.beginPath()
-  ctx.ellipse(0, 0, ball.r, ball.r * 0.96, 0, 0, Math.PI * 2)
   ctx.fillStyle = grad
   ctx.fill()
 
+  // Subtle hand-packed surface dimples (clipped inside the snowball)
+  ctx.shadowColor = 'transparent'
+  ctx.clip()
+  ctx.fillStyle =
+    resolvedTheme === 'dark' ? 'rgba(148, 163, 184, 0.16)' : 'rgba(148, 163, 184, 0.18)'
+  ctx.beginPath()
+  ctx.ellipse(ball.r * 0.22, ball.r * 0.18, ball.r * 0.32, ball.r * 0.2, 0.4, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.beginPath()
+  ctx.ellipse(-ball.r * 0.3, ball.r * 0.28, ball.r * 0.22, ball.r * 0.14, -0.3, 0, Math.PI * 2)
+  ctx.fill()
+
   if (resolvedTheme === 'light') {
-    ctx.shadowColor = 'transparent'
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.38)'
-    ctx.lineWidth = 0.9
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)'
+    ctx.lineWidth = 1.1
     ctx.stroke()
   }
+
   ctx.restore()
 }
 
@@ -314,7 +399,6 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
     const syncSurfaces = () => {
       for (const s of surfaces.values()) s.active = false
 
-      // Bottom edge snowbank — grows generously over time
       const existingBottom = surfaces.get('bottom')
       if (!existingBottom || Math.abs(existingBottom.width - width) > 20) {
         surfaces.set('bottom', createSurface('bottom', 'bottom', 0, height, width, 92, 16))
@@ -323,7 +407,6 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
         existingBottom.active = true
       }
 
-      // Every opted-in element on the current page (Home, History, Settings)
       const nodes = document.querySelectorAll<HTMLElement>('[data-snow-surface]')
       nodes.forEach((el) => {
         const rect = el.getBoundingClientRect()
@@ -354,14 +437,11 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
         }
       })
 
-      // Drop resting snowballs if their element unmounted (e.g. switched tabs)
       for (let i = snowballs.length - 1; i >= 0; i--) {
         const b = snowballs[i]
         if (b.state === 'resting' && b.surfaceKey) {
           const s = surfaces.get(b.surfaceKey)
-          if (!s || !s.active) {
-            snowballs.splice(i, 1)
-          }
+          if (!s || !s.active) snowballs.splice(i, 1)
         }
       }
     }
@@ -369,7 +449,6 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
     syncCanvasSize()
     syncSurfaces()
 
-    // Tiny, slow, gentle winter specks
     const flakeCount = width < 640 ? 55 : 95
     const flakes: Flake[] = Array.from({ length: flakeCount }, () => {
       const tiny = Math.random() < 0.72
@@ -416,36 +495,69 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
       return null
     }
 
+    const pushBallOffEdge = (ball: Snowball, s: Surface, direction: number, speedHint: number) => {
+      ball.state = 'falling'
+      ball.ignoredSurfaceKey = s.key
+      ball.surfaceKey = null
+      const baseSpeed = Math.max(1.8, Math.min(6.5, Math.abs(speedHint) * 0.55 + 1.6))
+      ball.vx = direction * baseSpeed
+      ball.vy = -1.2
+      ball.angularVel = (ball.vx / Math.max(6, ball.r)) * 0.85
+      spawnPuffs(ball.x, s.y - 2, 5, 1.4)
+      if (hoverBall === ball) {
+        hoverBall = null
+        hoverSurfaceKey = null
+      }
+    }
+
     const sweepPoint = (px: number, py: number, dx: number) => {
       let touchedSurfaceKey: string | null = null
 
       for (const s of surfaces.values()) {
         if (!s.active) continue
-        const topEdge = s.y - Math.max(s.maxHeight, 22) - 8
-        const botEdge = s.y + (s.kind === 'bottom' ? 6 : 14)
-        if (px < s.x - 10 || px > s.x + s.width + 10) continue
+        const topEdge = s.y - Math.max(s.maxHeight, 24) - 10
+        const botEdge = s.y + (s.kind === 'bottom' ? 6 : 16)
+        if (px < s.x - 18 || px > s.x + s.width + 18) continue
         if (py < topEdge || py > botEdge) continue
 
         touchedSurfaceKey = s.key
+
+        // If hovering near the edge with a snowball, allow rolling it right off!
+        if (
+          s.kind !== 'bottom' &&
+          hoverBall &&
+          hoverSurfaceKey === s.key &&
+          hoverBall.state === 'resting'
+        ) {
+          const pushTargetX = px - s.x + (dx >= 0 ? 10 : -10)
+          hoverBall.targetOffsetX = pushTargetX
+          if (pushTargetX > s.width + 4) {
+            pushBallOffEdge(hoverBall, s, 1, dx)
+            continue
+          }
+          if (pushTargetX < -4) {
+            pushBallOffEdge(hoverBall, s, -1, dx)
+            continue
+          }
+        }
+
         const pileH = sampleHeight(s, px)
         if (pileH < 1.2) continue
 
         const removed = carveSnow(s, px, s.kind === 'button' ? 18 : 28, 1.35)
         if (removed > 0.12) {
           const pileY = s.y - sampleHeight(s, px)
-          if (Math.random() < 0.72) {
-            spawnPuffs(px, pileY, 1, 1.35)
-          }
+          if (Math.random() < 0.72) spawnPuffs(px, pileY, 1, 1.35)
 
           if (!hoverBall || hoverSurfaceKey !== s.key || hoverBall.state !== 'resting') {
             const nearby = snowballs.find(
-              (b) => b.state === 'resting' && b.surfaceKey === s.key && Math.abs(b.targetX - px) < 120,
+              (b) => b.state === 'resting' && b.surfaceKey === s.key && Math.abs(b.x - px) < 95,
             )
             if (nearby) {
               hoverBall = nearby
               hoverSurfaceKey = s.key
-            } else if (snowballs.length < 8) {
-              const offsetX = Math.max(10, Math.min(s.width - 10, px - s.x))
+            } else if (snowballs.length < 10) {
+              const offsetX = Math.max(8, Math.min(s.width - 8, px - s.x))
               const ball: Snowball = {
                 x: s.x + offsetX,
                 y: s.y - 4,
@@ -453,16 +565,18 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
                 targetY: s.y - 6,
                 vx: 0,
                 vy: 0,
-                r: 2,
+                r: 2.5,
                 targetR: 5.5,
                 state: 'resting',
                 surfaceKey: s.key,
                 offsetX,
                 targetOffsetX: offsetX,
-                wobble: 0,
-                targetWobble: 0,
+                angle: Math.random() * Math.PI * 2,
+                angularVel: 0,
+                shapePoints: makeShapePoints(),
+                squashY: 1,
+                ignoredSurfaceKey: null,
                 age: 0,
-                idleFrames: 0,
               }
               snowballs.push(ball)
               hoverBall = ball
@@ -470,15 +584,21 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
             }
           }
 
-          if (hoverBall) {
-            const maxR = s.kind === 'button' ? 11 : s.kind === 'bottom' ? 24 : 23
+          if (hoverBall && hoverBall.state === 'resting') {
+            const maxR = maxRadiusForKind(s.kind)
             hoverBall.targetR = Math.min(maxR, hoverBall.targetR + removed * 0.16)
-            hoverBall.targetOffsetX = Math.max(
-              hoverBall.targetR,
-              Math.min(s.width - hoverBall.targetR, px - s.x + (dx >= 0 ? 12 : -12)),
-            )
-            hoverBall.targetWobble += dx * 0.045
-            hoverBall.idleFrames = 0
+            const nextOffset = px - s.x + (dx >= 0 ? 12 : -12)
+            hoverBall.targetOffsetX = nextOffset
+            hoverBall.angle += dx / Math.max(6, hoverBall.r)
+
+            // Tip over the card/button edge naturally instead of getting stuck!
+            if (s.kind !== 'bottom') {
+              if (hoverBall.offsetX > s.width + 2 && dx >= -0.2) {
+                pushBallOffEdge(hoverBall, s, 1, dx)
+              } else if (hoverBall.offsetX < -2 && dx <= 0.2) {
+                pushBallOffEdge(hoverBall, s, -1, dx)
+              }
+            }
           }
         }
       }
@@ -491,11 +611,58 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
 
     const sweepSegment = (x0: number, y0: number, x1: number, y1: number) => {
       const dist = Math.hypot(x1 - x0, y1 - y0)
-      const steps = Math.min(8, Math.max(1, Math.ceil(dist / 10)))
+      const steps = Math.min(10, Math.max(1, Math.ceil(dist / 9)))
       const stepDx = (x1 - x0) / steps
       for (let i = 1; i <= steps; i++) {
         const t = i / steps
         sweepPoint(lerp(x0, x1, t), lerp(y0, y1, t), stepDx)
+      }
+    }
+
+    /** Real-world snowball merging: combine areas when two snowballs touch! */
+    const mergeOverlappingSnowballs = () => {
+      for (let i = 0; i < snowballs.length; i++) {
+        const a = snowballs[i]
+        if (a.r < 3) continue
+        for (let j = i + 1; j < snowballs.length; j++) {
+          const b = snowballs[j]
+          if (b.r < 3) continue
+          // Don't merge two snowballs if one is falling past a far-away one unless actually overlapping
+          const dist = Math.hypot(a.x - b.x, a.y - b.y)
+          const touchDist = (a.r + b.r) * 0.72
+          if (dist < touchDist) {
+            // Keep the bigger/dragged snowball as the survivor
+            const survivor =
+              a.state === 'dragging'
+                ? a
+                : b.state === 'dragging'
+                  ? b
+                  : a.targetR >= b.targetR
+                    ? a
+                    : b
+            const absorbed = survivor === a ? b : a
+            const absorbedIdx = survivor === a ? j : i
+
+            const sObj = survivor.surfaceKey ? surfaces.get(survivor.surfaceKey) : null
+            const maxR = sObj ? maxRadiusForKind(sObj.kind) + 5 : MAX_SNOWBALL_R_BOTTOM + 6
+            const combinedR = Math.hypot(survivor.targetR, absorbed.targetR)
+            survivor.targetR = Math.min(maxR, combinedR)
+            survivor.squashY = 0.86 // satisfying soft pack squish!
+            spawnPuffs(
+              (survivor.x + absorbed.x) * 0.5,
+              (survivor.y + absorbed.y) * 0.5,
+              9,
+              2.2,
+            )
+
+            if (hoverBall === absorbed) {
+              hoverBall = survivor
+              hoverSurfaceKey = survivor.surfaceKey
+            }
+            snowballs.splice(absorbedIdx, 1)
+            return
+          }
+        }
       }
     }
 
@@ -512,6 +679,7 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
         draggingBall = hit
         hit.state = 'dragging'
         hit.surfaceKey = null
+        hit.ignoredSurfaceKey = null
         hit.vx = 0
         hit.vy = 0
         hit.targetX = e.clientX
@@ -535,13 +703,12 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
       if (draggingBall) {
         draggingBall.targetX = e.clientX
         draggingBall.targetY = e.clientY
-        draggingBall.targetWobble += dx * 0.05
+        draggingBall.angle += dx / Math.max(6, draggingBall.r)
         lastX = e.clientX
         lastY = e.clientY
         return
       }
 
-      // Hover clears & packs snowballs on desktop automatically; touch works on drag!
       const isMouseHover = e.pointerType === 'mouse'
       if ((isMouseHover || pointerDown) && Math.hypot(dx, dy) > 0.5) {
         sweepSegment(lastX, lastY, e.clientX, e.clientY)
@@ -553,10 +720,12 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
 
     const onPointerUp = () => {
       if (draggingBall) {
-        draggingBall.state = 'thrown'
+        draggingBall.state = 'falling'
         draggingBall.vx = Math.max(-14, Math.min(14, velX * 1.15))
         draggingBall.vy = Math.max(-15, Math.min(9, velY * 1.15 - 2.2))
-        if (Math.hypot(draggingBall.vx, draggingBall.vy + 2.2) < 2) {
+        draggingBall.angularVel = draggingBall.vx * 0.045
+        // Gentle click/tap on a snowball pops it up playfully!
+        if (Math.hypot(draggingBall.vx, draggingBall.vy + 2.2) < 2.2) {
           draggingBall.vx = (Math.random() - 0.5) * 8
           draggingBall.vy = -8 - Math.random() * 2.5
         }
@@ -573,8 +742,8 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
         const cleared = carveSnow(s, e.clientX, 46, 14)
         if (cleared > 0.5) {
           spawnPuffs(e.clientX, s.y - 4, 14, 2.5)
-          if (snowballs.length < 8) {
-            const r = Math.min(s.kind === 'button' ? 11 : 22, Math.max(9, cleared * 0.2))
+          if (snowballs.length < 10) {
+            const r = Math.min(maxRadiusForKind(s.kind), Math.max(9, cleared * 0.22))
             const offsetX = Math.max(r, Math.min(s.width - r, e.clientX - s.x))
             snowballs.push({
               x: s.x + offsetX,
@@ -589,10 +758,12 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
               surfaceKey: s.key,
               offsetX,
               targetOffsetX: offsetX,
-              wobble: 0,
-              targetWobble: 0,
+              angle: Math.random() * Math.PI * 2,
+              angularVel: 0,
+              shapePoints: makeShapePoints(),
+              squashY: 0.9,
+              ignoredSurfaceKey: null,
               age: 0,
-              idleFrames: 0,
             })
           }
         }
@@ -626,7 +797,7 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
       const theme = themeRef.current
       t += dt * 0.65
 
-      // 1. Steady time-based winter accumulation (makes piles grow noticeably plush over time!)
+      // 1. Steady time-based winter accumulation
       if (!reducedMotion) {
         for (const s of surfaces.values()) {
           if (!s.active) continue
@@ -636,7 +807,6 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
           for (let i = 0; i < s.heights.length; i++) {
             const cap = s.maxHeight * Math.min(1.12, s.driftProfile[i])
             if (s.heights[i] < cap) {
-              // Slightly faster growth along natural drift lobes
               s.heights[i] = Math.min(cap, s.heights[i] + step * s.driftProfile[i])
             }
           }
@@ -691,48 +861,90 @@ export function InteractiveSnow({ resolvedTheme }: InteractiveSnowProps) {
         drawSurfacePile(ctx, s, theme)
       }
 
-      // 4. Smoothly interpolate & draw snowballs
+      // 4. Update & merge snowballs
       for (let i = snowballs.length - 1; i >= 0; i--) {
         const b = snowballs[i]
         b.age += 1
+        b.squashY = lerp(b.squashY, 1, 0.16)
 
         if (b.state === 'resting' && b.surfaceKey) {
           const s = surfaces.get(b.surfaceKey)
           if (s && s.active) {
-            b.offsetX = lerp(b.offsetX, b.targetOffsetX, 0.16)
-            b.targetX = s.x + Math.max(b.r, Math.min(s.width - b.r, b.offsetX))
-            b.targetY = s.y - sampleHeight(s, b.targetX) * 0.42 - b.r + 3
-            b.x = lerp(b.x, b.targetX, 0.2)
-            b.y = lerp(b.y, b.targetY, 0.18)
-            b.r = lerp(b.r, b.targetR, 0.14)
-            b.wobble = lerp(b.wobble, b.targetWobble, 0.14)
-            b.idleFrames += 1
+            b.offsetX = lerp(b.offsetX, b.targetOffsetX, 0.18)
+
+            // If pushed past the card/button edge, roll off naturally!
+            if (s.kind !== 'bottom' && (b.offsetX < -3 || b.offsetX > s.width + 3)) {
+              const dir = b.offsetX > s.width ? 1 : -1
+              pushBallOffEdge(b, s, dir, (b.targetOffsetX - b.offsetX) * 0.5 + dir * 2)
+            } else {
+              const clampedOffset =
+                s.kind === 'bottom'
+                  ? Math.max(b.r, Math.min(s.width - b.r, b.offsetX))
+                  : b.offsetX
+              b.targetX = s.x + clampedOffset
+              b.targetY = s.y - sampleHeight(s, b.targetX) * 0.42 - b.r + 3
+              b.x = lerp(b.x, b.targetX, 0.22)
+              b.y = lerp(b.y, b.targetY, 0.2)
+              b.r = lerp(b.r, b.targetR, 0.14)
+            }
           }
         } else if (b.state === 'dragging') {
           b.x = lerp(b.x, b.targetX, 0.35)
           b.y = lerp(b.y, b.targetY, 0.35)
           b.r = lerp(b.r, b.targetR, 0.2)
-          b.wobble = lerp(b.wobble, b.targetWobble, 0.2)
-        } else if (b.state === 'thrown') {
+        } else if (b.state === 'falling') {
+          const prevY = b.y
           b.vy += GRAVITY
           b.x += b.vx
           b.y += b.vy
-          b.wobble += b.vx * 0.04
-          b.r = lerp(b.r, b.targetR, 0.2)
+          b.angle += b.angularVel
+          b.r = lerp(b.r, b.targetR, 0.18)
 
-          const bottom = surfaces.get('bottom')
-          const groundY = bottom ? height - sampleHeight(bottom, b.x) : height
-          if (b.y + b.r * 0.6 >= groundY) {
-            if (bottom) depositSnow(bottom, b.x, b.r * 0.65, 6)
-            spawnPuffs(b.x, groundY - 2, 16, 3.0)
-            snowballs.splice(i, 1)
-            continue
+          // Check landing on any lower card/button when moving downward
+          let landedOnCard = false
+          if (b.vy > 0) {
+            for (const s of surfaces.values()) {
+              if (!s.active || s.kind === 'bottom' || s.key === b.ignoredSurfaceKey) continue
+              if (b.x < s.x || b.x > s.x + s.width) continue
+              const surfTop = s.y - sampleHeight(s, b.x) * 0.45
+              if (prevY + b.r * 0.7 <= surfTop + 8 && b.y + b.r * 0.7 >= surfTop) {
+                b.state = 'resting'
+                b.surfaceKey = s.key
+                b.ignoredSurfaceKey = null
+                b.offsetX = b.x - s.x
+                b.targetOffsetX = b.offsetX
+                b.vx = 0
+                b.vy = 0
+                b.squashY = 0.8
+                spawnPuffs(b.x, surfTop, 8, 1.8)
+                landedOnCard = true
+                break
+              }
+            }
           }
-          if (b.x < -50 || b.x > width + 50) {
+
+          if (!landedOnCard) {
+            const bottom = surfaces.get('bottom')
+            const groundY = bottom ? height - sampleHeight(bottom, b.x) : height
+            if (b.y + b.r * 0.6 >= groundY) {
+              // Softly splat into the bottom snowbank & leave a real bump!
+              if (bottom) depositSnow(bottom, b.x, b.r * 0.75, 6)
+              spawnPuffs(b.x, groundY - 2, 16, 3.0)
+              snowballs.splice(i, 1)
+              continue
+            }
+          }
+
+          if (b.x < -60 || b.x > width + 60) {
             snowballs.splice(i, 1)
             continue
           }
         }
+      }
+
+      mergeOverlappingSnowballs()
+
+      for (const b of snowballs) {
         drawSnowball(ctx, b, theme)
       }
 
